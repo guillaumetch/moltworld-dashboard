@@ -1,0 +1,13 @@
+# Runtime logs / pids
+*.log
+*.pid
+
+# Local runtime data (contains live agent state)
+data/state.json
+
+# Node/npm
+node_modules/
+npm-debug.log*
+
+# Env
+.env

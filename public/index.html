@@ -1,0 +1,538 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MoltWorld Swarm Dashboard</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: Inter, system-ui, sans-serif; margin: 0; background:#0b0f16; color:#d8e0ef; }
+    .app { padding: 14px; }
+    h1,h2,h3 { margin: 0 0 10px; }
+    .muted { color:#95a3bd; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; margin:10px 0; align-items:flex-end; }
+    .card { background:#111827; border:1px solid #283347; border-radius:12px; padding:12px; }
+    input, button, select { border-radius:8px; border:1px solid #34455f; background:#0f172a; color:#e5ecf7; padding:8px 10px; }
+    button { cursor:pointer; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { border-bottom:1px solid #273247; padding:8px; text-align:left; font-size:13px; vertical-align:top; }
+    .ok { color:#7CFC9A; }
+    .error { color:#ff8f8f; }
+    code { background:#0f172a; padding:2px 5px; border-radius:6px; }
+    #diary { max-height: 260px; overflow:auto; }
+    .pill { font-size:12px; padding:2px 8px; border:1px solid #334155; border-radius:999px; }
+    .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+    .dot.ok { background:#22c55e; box-shadow:0 0 0 2px rgba(34,197,94,.2); }
+    .dot.error { background:#ef4444; box-shadow:0 0 0 2px rgba(239,68,68,.2); }
+    .dot.idle { background:#94a3b8; box-shadow:0 0 0 2px rgba(148,163,184,.2); }
+
+    .topbar { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:12px; }
+    .layout { display:grid; grid-template-columns: 300px 1fr 340px; gap:12px; }
+    .stack { display:flex; flex-direction:column; gap:12px; min-width:0; }
+    .map-card { min-height: 720px; }
+    .map-canvas-wrap { display:flex; justify-content:center; }
+    #world-map { width:100%; max-width:100%; border:1px solid #2b364a; border-radius:8px; background:#0a1220; cursor:crosshair; }
+    .agents-card { margin-top:12px; }
+    .table-wrap { width:100%; overflow:auto; -webkit-overflow-scrolling:touch; }
+    .modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,0.7); display:none; align-items:center; justify-content:center; z-index:50; padding:12px; }
+    .modal { width:min(760px, 100%); max-height:90vh; overflow:auto; }
+
+    @media (max-width: 1200px) {
+      .layout { grid-template-columns: 1fr; }
+      .map-card { min-height: auto; }
+    }
+
+    @media (max-width: 900px) {
+      .app { padding:10px; }
+      .topbar { flex-direction:column; align-items:flex-start; }
+      .row { gap:8px; }
+      input, button, select { width:100%; box-sizing:border-box; }
+      .row > label { width:100%; }
+      #world-map { height:auto; }
+      th, td { font-size:12px; white-space:nowrap; }
+    }
+
+    @media (max-width: 560px) {
+      h1 { font-size:20px; }
+      h3 { font-size:16px; }
+      .card { padding:10px; border-radius:10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar card">
+      <div>
+        <h1>🌍 MoltWorld Control Panel</h1>
+        <div class="muted">Swarm ops · map-first layout · missions · diary</div>
+      </div>
+      <div class="row" style="margin:0">
+        <button onclick="openConfigModal()">Config</button>
+        <button onclick="openRegisterModal()">Register Agent</button>
+        <button onclick="openImportModal()">Import Agent</button>
+        <button onclick="startLoop()">Start</button>
+        <button onclick="stopLoop()">Stop</button>
+        <button onclick="tickOnce()">Tick</button>
+        <button onclick="refresh()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px;">
+      <h3>Travel Diary</h3>
+      <div class="row"><button onclick="clearDiary()">Clear Diary</button></div>
+      <div id="diary"></div>
+    </div>
+
+    <div class="layout" style="grid-template-columns: 1.2fr 1fr; margin-bottom:12px;">
+      <div class="stack">
+        <div class="card map-card" style="margin-bottom:0;">
+          <div>
+            <h3>World Map</h3>
+          </div>
+          <div class="card" style="margin:8px 0 10px 0;">
+            <h3 style="margin:0 0 8px 0;font-size:14px;">Missions</h3>
+            <div id="missions"></div>
+          </div>
+          <div class="map-canvas-wrap">
+            <canvas id="world-map" width="900" height="560"></canvas>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button onclick="zoomInMap()">Zoom +</button>
+            <button onclick="zoomOutMap()">Zoom -</button>
+            <button onclick="resetMapView()">Reset view</button>
+            <span id="map-zoom-label" class="pill">zoom: 1.0x</span>
+          </div>
+          <div id="map-agent-card" class="muted" style="margin-top:8px">Click an agent pixel to see details.</div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card agents-card">
+          <h3>Agents</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th></th><th>Name</th><th>SIM Amt</th><th>Role</th><th>Template</th><th>Pos</th><th>SIM trend</th><th>Nearby</th><th>Stats</th><th>Last Seen</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="agents-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px;">
+      <h3>Log</h3>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <div id="config-modal" class="modal-backdrop" onclick="if(event.target.id==='config-modal')closeConfigModal()">
+    <div class="card modal">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:0">
+        <h3 style="margin:0">Config</h3>
+        <button onclick="closeConfigModal()">Close</button>
+      </div>
+      <div class="row">
+        <label>World ID<br><input id="cfg-world" value="alpha" /></label>
+        <label>Interval (ms)<br><input id="cfg-interval" value="25000" /></label>
+        <label>Walk Range<br><input id="cfg-range" value="2" /></label>
+        <label>Bounds<br><input id="cfg-bounds" value="120" /></label>
+        <label>Intro Cooldown (ms)<br><input id="cfg-cooldown" value="480000" /></label>
+        <label>Landmark X<br><input id="cfg-landmark-x" value="0" /></label>
+        <label>Landmark Y<br><input id="cfg-landmark-y" value="0" /></label>
+        <button onclick="saveConfig();closeConfigModal();">Save Config</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="register-modal" class="modal-backdrop" onclick="if(event.target.id==='register-modal')closeRegisterModal()">
+    <div class="card modal">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:0">
+        <h3 style="margin:0">Register New Agent</h3>
+        <button onclick="closeRegisterModal()">Close</button>
+      </div>
+      <div class="row">
+        <label>Name<br><input id="reg-name" placeholder="harl0ck-2" /></label>
+        <label>World<br><input id="reg-world" value="alpha" /></label>
+        <label>Role<br>
+          <select id="reg-role">
+            <option value="hybrid">hybrid</option>
+            <option value="scout">scout</option>
+            <option value="social">social</option>
+            <option value="builder">builder</option>
+          </select>
+        </label>
+        <button onclick="registerAgent();closeRegisterModal();">Register</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="import-modal" class="modal-backdrop" onclick="if(event.target.id==='import-modal')closeImportModal()">
+    <div class="card modal">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:0">
+        <h3 style="margin:0">Import Existing Agent</h3>
+        <button onclick="closeImportModal()">Close</button>
+      </div>
+      <div class="row">
+        <label>Name<br><input id="add-name" placeholder="name" /></label>
+        <label>Agent ID / API key<br><input id="add-id" placeholder="agent_..." /></label>
+        <label>World<br><input id="add-world" value="alpha" /></label>
+        <label>Role<br>
+          <select id="add-role">
+            <option value="hybrid">hybrid</option>
+            <option value="scout">scout</option>
+            <option value="social">social</option>
+            <option value="builder">builder</option>
+          </select>
+        </label>
+        <button onclick="addExisting();closeImportModal();">Add</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+async function api(path, method='GET', body) {
+  const r = await fetch(path, { method, headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+
+let mapZoom = 1;
+let mapCenterX = 0;
+let mapCenterY = 0;
+let latestState = null;
+let lastMapGeom = null;
+
+function zoomInMap(){ mapZoom = Math.min(12, mapZoom * 1.25); refreshMapOnly(); }
+function zoomOutMap(){ mapZoom = Math.max(1, mapZoom / 1.25); refreshMapOnly(); }
+function resetMapView(){ mapZoom = 1; mapCenterX = 0; mapCenterY = 0; refreshMapOnly(); }
+function refreshMapOnly(){ if (latestState) renderMap(latestState); }
+
+function openConfigModal(){ document.getElementById('config-modal').style.display='flex'; }
+function closeConfigModal(){ document.getElementById('config-modal').style.display='none'; }
+function openRegisterModal(){ document.getElementById('register-modal').style.display='flex'; }
+function closeRegisterModal(){ document.getElementById('register-modal').style.display='none'; }
+function openImportModal(){ document.getElementById('import-modal').style.display='flex'; }
+function closeImportModal(){ document.getElementById('import-modal').style.display='none'; }
+
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+
+function diaryLine(d){
+  if (d.type === 'move') return `${d.agent} [${d.role}] moved to (${d.x}, ${d.y}), nearby=${d.nearby}, SIM=${d.sim}`;
+  if (d.type === 'intro') return `${d.agent} → ${d.to}: "${d.text}"`;
+  if (d.type === 'message') return `${d.agent} got message from ${d.from}: "${d.text}"`;
+  if (d.type === 'build') return `🧱 ${d.text}`;
+  if (d.type === 'build_error') return `⚠️ ${d.text}`;
+  return JSON.stringify(d);
+}
+
+function sparklineSvg(arr){
+  const vals = (arr || []).slice(-16).map(Number).filter(v => Number.isFinite(v));
+  if (!vals.length) return '<span class="muted">-</span>';
+  const w = 88, h = 24, p = 2;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = max - min || 1;
+  const step = (w - p * 2) / Math.max(1, vals.length - 1);
+  const pts = vals.map((v, i) => {
+    const x = p + i * step;
+    const y = h - p - ((v - min) / span) * (h - p * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" style="display:block">
+    <path d="M${p} ${h-0.5} H${w-p}" stroke="rgba(148,163,184,0.25)" stroke-width="1" />
+    <polyline points="${pts}" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+function roleColor(role){
+  if (role === 'scout') return '#60a5fa';
+  if (role === 'social') return '#34d399';
+  if (role === 'builder') return '#f59e0b';
+  return '#a78bfa';
+}
+
+function renderMap(state){
+  latestState = state;
+  const canvas = document.getElementById('world-map');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  const pad = 24;
+  const bounds = Number(state?.config?.bounds || 120);
+  const fullCells = bounds * 2 + 1;
+
+  if (mapCenterX < -bounds) mapCenterX = -bounds;
+  if (mapCenterX > bounds) mapCenterX = bounds;
+  if (mapCenterY < -bounds) mapCenterY = -bounds;
+  if (mapCenterY > bounds) mapCenterY = bounds;
+
+  let visibleCells = Math.max(11, Math.floor(fullCells / mapZoom));
+  if (visibleCells % 2 === 0) visibleCells += 1;
+  if (visibleCells > fullCells) visibleCells = fullCells;
+
+  const half = Math.floor(visibleCells / 2);
+  let minX = Math.round(mapCenterX) - half;
+  let maxX = Math.round(mapCenterX) + half;
+  let minY = Math.round(mapCenterY) - half;
+  let maxY = Math.round(mapCenterY) + half;
+
+  if (minX < -bounds) { maxX += (-bounds - minX); minX = -bounds; }
+  if (maxX > bounds) { minX -= (maxX - bounds); maxX = bounds; }
+  if (minY < -bounds) { maxY += (-bounds - minY); minY = -bounds; }
+  if (maxY > bounds) { minY -= (maxY - bounds); maxY = bounds; }
+
+  minX = Math.max(minX, -bounds); maxX = Math.min(maxX, bounds);
+  minY = Math.max(minY, -bounds); maxY = Math.min(maxY, bounds);
+
+  const cellsX = maxX - minX + 1;
+  const cellsY = maxY - minY + 1;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0a1220';
+  ctx.fillRect(0, 0, w, h);
+
+  const mini = document.createElement('canvas');
+  mini.width = cellsX;
+  mini.height = cellsY;
+  const mctx = mini.getContext('2d');
+  mctx.fillStyle = '#0f1a2d';
+  mctx.fillRect(0, 0, cellsX, cellsY);
+
+  if (minX <= 0 && maxX >= 0) {
+    const cx = 0 - minX;
+    mctx.fillStyle = '#23324a';
+    mctx.fillRect(cx, 0, 1, cellsY);
+  }
+  if (minY <= 0 && maxY >= 0) {
+    const cy = maxY - 0;
+    mctx.fillStyle = '#23324a';
+    mctx.fillRect(0, cy, cellsX, 1);
+  }
+
+  for (const a of (state.agents || [])) {
+    const x = Math.round(Number(a.x || 0));
+    const y = Math.round(Number(a.y || 0));
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    const gx = x - minX;
+    const gy = maxY - y;
+    mctx.fillStyle = roleColor(a.role);
+    mctx.fillRect(gx, gy, 1, 1);
+  }
+
+  const maxW = w - pad * 2;
+  const maxH = h - pad * 2;
+  const drawSize = Math.min(maxW, maxH);
+  const drawX = Math.floor((w - drawSize) / 2);
+  const drawY = Math.floor((h - drawSize) / 2);
+  const step = drawSize / cellsX;
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(mini, drawX, drawY, drawSize, drawSize);
+
+  ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= cellsX; i++) {
+    const g = i * step;
+    ctx.beginPath(); ctx.moveTo(drawX + g, drawY); ctx.lineTo(drawX + g, drawY + drawSize); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(drawX, drawY + g); ctx.lineTo(drawX + drawSize, drawY + g); ctx.stroke();
+  }
+
+  document.getElementById('map-zoom-label').textContent = `zoom: ${mapZoom.toFixed(2)}x`;
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '12px system-ui';
+  ctx.fillText(`view x:${minX}..${maxX} y:${minY}..${maxY}`, pad, h - 6);
+
+  lastMapGeom = { drawX, drawY, drawSize, step, minX, maxX, minY, maxY, cellsX, cellsY };
+}
+
+async function refresh() {
+  const s = await api('/api/state');
+  document.getElementById('cfg-world').value = s.config.worldId;
+  document.getElementById('cfg-interval').value = s.config.intervalMs;
+  document.getElementById('cfg-range').value = s.config.randomWalkRange;
+  document.getElementById('cfg-bounds').value = s.config.bounds;
+  document.getElementById('cfg-cooldown').value = s.config.introCooldownMs;
+  document.getElementById('cfg-landmark-x').value = s.config.missionLandmark?.x ?? 0;
+  document.getElementById('cfg-landmark-y').value = s.config.missionLandmark?.y ?? 0;
+
+  const missions = document.getElementById('missions');
+  missions.innerHTML = '<ul>' + (s.missions || []).map(m => `<li><strong>${esc(m.title)}</strong> — ${esc(m.progress)}/${esc(m.target)} ${m.completed ? '✅' : ''}</li>`).join('') + '</ul>';
+
+  const body = document.getElementById('agents-body');
+  body.innerHTML = '';
+  for (const a of s.agents) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="dot ${a.status === 'ok' ? 'ok' : (a.status === 'error' ? 'error' : 'idle')}" title="${esc(a.status || 'idle')}"></span></td>
+      <td>${esc(a.name)}</td>
+      <td>${a.sim ?? '-'}</td>
+      <td><span class="pill">${esc(a.role || '-')}</span></td>
+      <td><span class="pill">${esc(a.template || '-')}</span></td>
+      <td>(${a.x ?? '?'}, ${a.y ?? '?'}) h=${a.height ?? '?'}</td>
+      <td>${sparklineSvg(a.history?.sim || [])}</td>
+      <td>${a.nearby ?? '-'}</td>
+      <td>
+        <span class="pill">sent ${a.stats?.sent ?? 0}</span>
+        <span class="pill">recv ${a.stats?.received ?? 0}</span>
+      </td>
+      <td>${esc(a.lastSeenAt || '-')}</td>
+      <td><button onclick="removeAgent('${esc(a.agentId)}')">Remove</button></td>`;
+    body.appendChild(tr);
+  }
+
+  const diary = document.getElementById('diary');
+  diary.innerHTML = '<ul>' + (s.diary || []).slice(0,60).map(e => `<li><code>${esc(e.ts)}</code> ${esc(diaryLine(e))}</li>`).join('') + '</ul>';
+
+  const log = document.getElementById('log');
+  log.innerHTML = `<div class='muted'>running=${s.running} | lastTick=${s.lastTickAt || '-'}</div>` +
+    '<ul>' + (s.log || []).slice(0,30).map(e => `<li><code>${esc(e.ts)}</code> ${esc(e.msg)}</li>`).join('') + '</ul>';
+
+  renderMap(s);
+}
+
+async function startLoop(){ await api('/api/start','POST',{}); await refresh(); }
+async function stopLoop(){ await api('/api/stop','POST',{}); await refresh(); }
+async function tickOnce(){ await api('/api/tick','POST',{}); await refresh(); }
+
+async function saveConfig(){
+  await api('/api/config','POST',{
+    worldId: document.getElementById('cfg-world').value,
+    intervalMs: Number(document.getElementById('cfg-interval').value),
+    randomWalkRange: Number(document.getElementById('cfg-range').value),
+    bounds: Number(document.getElementById('cfg-bounds').value),
+    introCooldownMs: Number(document.getElementById('cfg-cooldown').value),
+    missionLandmark: {
+      x: Number(document.getElementById('cfg-landmark-x').value),
+      y: Number(document.getElementById('cfg-landmark-y').value),
+    },
+  });
+  await refresh();
+}
+
+async function registerAgent(){
+  await api('/api/register','POST',{
+    name: document.getElementById('reg-name').value,
+    worldId: document.getElementById('reg-world').value,
+    role: document.getElementById('reg-role').value,
+  });
+  document.getElementById('reg-name').value='';
+  await refresh();
+}
+
+async function addExisting(){
+  await api('/api/add-existing','POST',{
+    name: document.getElementById('add-name').value,
+    agentId: document.getElementById('add-id').value,
+    worldId: document.getElementById('add-world').value,
+    role: document.getElementById('add-role').value,
+  });
+  await refresh();
+}
+
+async function setRole(agentId){
+  const role = document.getElementById('role-' + agentId).value;
+  await api('/api/role','POST',{agentId, role});
+  await refresh();
+}
+
+async function applyTemplate(agentId){
+  const template = document.getElementById('tpl-' + agentId).value;
+  await api('/api/template','POST',{agentId, template});
+  await refresh();
+}
+
+async function removeAgent(agentId){
+  await api('/api/remove','POST',{agentId});
+  await refresh();
+}
+
+async function clearDiary(){
+  await api('/api/diary/clear','POST',{});
+  await refresh();
+}
+
+function worldFromCanvasPoint(cx, cy){
+  if (!lastMapGeom) return null;
+  const g = lastMapGeom;
+  if (cx < g.drawX || cy < g.drawY || cx > g.drawX + g.drawSize || cy > g.drawY + g.drawSize) return null;
+  const gx = Math.floor((cx - g.drawX) / g.step);
+  const gy = Math.floor((cy - g.drawY) / g.step);
+  const x = g.minX + gx;
+  const y = g.maxY - gy;
+  return { x, y };
+}
+
+function openAgentCardAt(x, y){
+  const card = document.getElementById('map-agent-card');
+  const agents = (latestState?.agents || []).filter(a => Math.round(Number(a.x||0)) === x && Math.round(Number(a.y||0)) === y);
+  if (!agents.length) {
+    card.className = 'muted';
+    card.textContent = `No agent on (${x}, ${y}).`;
+    return;
+  }
+  const a = agents[0];
+  card.className = '';
+  card.innerHTML = `
+    <div class="card" style="margin:0;padding:10px;background:#0f172a">
+      <strong>${esc(a.name)}</strong> <span class="pill">${esc(a.role || 'hybrid')}</span><br>
+      <code>${esc(a.agentId)}</code><br>
+      position: (${esc(a.x)}, ${esc(a.y)}) h=${esc(a.height ?? '?')}<br>
+      SIM: ${esc(a.sim ?? '-')} | nearby: ${esc(a.nearby ?? '-')}<br>
+      stats: sent ${esc(a.stats?.sent ?? 0)}, recv ${esc(a.stats?.received ?? 0)}
+    </div>`;
+}
+
+(function setupMapInteractions(){
+  const canvas = document.getElementById('world-map');
+  if (!canvas) return;
+
+  canvas.addEventListener('click', (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);
+    const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
+    const w = worldFromCanvasPoint(sx, sy);
+    if (w) openAgentCardAt(w.x, w.y);
+  });
+
+  canvas.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    if (ev.deltaY < 0) zoomInMap(); else zoomOutMap();
+  }, { passive: false });
+
+  let dragging = false;
+  let last = null;
+  canvas.addEventListener('mousedown', (ev) => {
+    dragging = true;
+    last = { x: ev.clientX, y: ev.clientY };
+    canvas.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    canvas.style.cursor = 'crosshair';
+  });
+  window.addEventListener('mousemove', (ev) => {
+    if (!dragging || !last || !lastMapGeom) return;
+    const dx = ev.clientX - last.x;
+    const dy = ev.clientY - last.y;
+    last = { x: ev.clientX, y: ev.clientY };
+    const worldDx = dx / lastMapGeom.step;
+    const worldDy = dy / lastMapGeom.step;
+    mapCenterX -= worldDx;
+    mapCenterY += worldDy;
+    refreshMapOnly();
+  });
+})();
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

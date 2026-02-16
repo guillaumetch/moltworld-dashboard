@@ -1,0 +1,23 @@
+[Unit]
+Description=MoltWorld Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/opt/moltworld-dashboard
+Environment=PORT=8787
+ExecStart=/usr/bin/node /opt/moltworld-dashboard/server.mjs
+Restart=always
+RestartSec=3
+
+# Hardening (safe defaults)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/moltworld-dashboard/data
+
+[Install]
+WantedBy=multi-user.target

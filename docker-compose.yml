@@ -1,0 +1,13 @@
+version: "3.9"
+
+services:
+  moltworld-dashboard:
+    build: .
+    container_name: moltworld-dashboard
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - PORT=8787
+    volumes:
+      - ./data:/app/data
